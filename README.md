@@ -1,326 +1,147 @@
-# 🛡️ PhishGuard — AI-Powered Phishing Detection Platform
+# 📧 EmailSpamDetection – AI-Powered Email Spam Detection System
 
-PhishGuard is a real-time phishing detection web application that combines **machine learning**, **natural language processing**, **computer vision**, and **multi-source threat intelligence** to protect users from phishing attacks across URLs, emails, SMS messages, QR codes, screenshots, and PDF documents.
+EmailSpamDetection is an AI-powered email security platform designed to identify and classify spam, phishing, and suspicious email messages. It combines Machine Learning, Natural Language Processing (NLP), and intelligent threat analysis techniques to help users identify potentially harmful emails and improve email security.
 
-> **Live Demo**: Deployed on [Vercel](https://vercel.com) with serverless API functions for secure backend processing.
+## 🚀 Key Features
 
----
-
-## 🏗️ Architecture Overview
-
-```
-┌──────────────────────────────────────────────────────────────┐
-│                     FRONTEND (Browser)                       │
-│  React + TypeScript + Vite + TailwindCSS + Framer Motion     │
-│                                                              │
-│  ┌─────────────┐  ┌──────────────┐  ┌────────────────────┐  │
-│  │ Scanner     │  │ QR Scanner   │  │ Screenshot Scanner │  │
-│  │ Input       │  │ (html5-qrcode│  │ (Tesseract.js OCR) │  │
-│  └──────┬──────┘  └──────┬───────┘  └────────┬───────────┘  │
-│         │                │                    │              │
-│         ▼                ▼                    ▼              │
-│  ┌──────────────────────────────────────────────────────┐    │
-│  │              ML Detection Engine (api.ts)            │    │
-│  │  • Logistic Regression (16 features)                 │    │
-│  │  • NLP Feature Extraction                            │    │
-│  │  • Lookalike/Homograph Detection                     │    │
-│  │  • DNS Forensics (Cloudflare DoH)                    │    │
-│  │  • Domain Age (RDAP/WHOIS)                           │    │
-│  └──────────────────────┬───────────────────────────────┘    │
-│                         │                                    │
-│  ┌──────────────────────┴───────────────────────────────┐    │
-│  │         Firebase (Auth + Firestore)                  │    │
-│  │  • User Authentication (Email, Google, Anonymous)    │    │
-│  │  • Scan History Storage                              │    │
-│  └──────────────────────────────────────────────────────┘    │
-└────────────────────────────┬─────────────────────────────────┘
-                             │ fetch('/api/...')
-                             ▼
-┌──────────────────────────────────────────────────────────────┐
-│                BACKEND (Vercel Serverless)                    │
-│                                                              │
-│  ┌─────────────────┐  ┌──────────────────────────────────┐   │
-│  │ /api/detect-     │  │ /api/test-api-connections.ts    │   │
-│  │  phishing.ts     │  │  Tests connectivity to all APIs │   │
-│  │  Calls 6 APIs:   │  └──────────────────────────────────┘   │
-│  │  • VirusTotal    │                                        │
-│  │  • Google GSB    │  API Keys stored securely in           │
-│  │  • PhishTank     │  Vercel Environment Variables          │
-│  │  • IPQualityScore│  (never sent to browser)               │
-│  │  • Cloudmersive  │                                        │
-│  │  • URLhaus       │                                        │
-│  └─────────────────┘                                         │
-└──────────────────────────────────────────────────────────────┘
-```
-
----
-
-## 🤖 AI / ML Components
-
-### 1. Logistic Regression Classifier
-**File**: [`src/lib/api.ts`](src/lib/api.ts) — `calculateLogisticRegression()`
-
-A binary classifier using the **sigmoid function** σ(z) = 1 / (1 + e^(-z)) with 16 weighted features:
-
-| Feature | Weight | Description |
-|---------|--------|-------------|
-| `lookalike` | 3.5 | Homograph/lookalike domain attack detected |
-| `hasIp` | 3.0 | URL uses IP address instead of domain |
-| `punycode` | 3.0 | Internationalized domain name (IDN) homograph |
-| `brandMismatch` | 2.5 | Content claims brand X but links to different domain |
-| `cryptoRequest` | 2.5 | Cryptocurrency wallet addresses found |
-| `domainAge` | 2.0 | Domain registered less than 30 days ago |
-| `credentialRequest` | 2.0 | Asks for passwords, SSN, credit cards |
-| `urlKeywords` | 1.5 | URL contains phishing keywords (login, verify, etc.) |
-| `linkDiscrepancy` | 1.5 | Shortened URL redirects to different destination |
-| `suspiciousAttachments` | 1.5 | High-risk file types (.exe, .zip, .scr) |
-| `disposableHost` | 1.5 | Hosted on free/temporary platform |
-| `semanticMismatch` | 1.5 | Urgency + poor grammar combination |
-| `urgency` | 1.0 | High-pressure language ("act now", "suspended") |
-| `senderReputation` | 1.0 | Free email provider for official communication |
-| `urlLength` | 0.8 | URL exceeds 50 characters |
-| `numDots` | 0.5 | URL has 3+ dots (subdomain abuse) |
-
-**Classification Thresholds**:
-- `probability ≥ 0.5` → **Phishing** (high risk)
-- `0.3 ≤ probability < 0.5` → **Suspicious** (caution)
-- `probability < 0.3` → **Safe**
-
-### 2. NLP Feature Extraction
-- **Urgency keyword detection**: Identifies pressure language ("immediate", "suspended", "act now")
-- **Grammar analysis**: Detects common phishing grammar patterns ("kindly do the needful")
-- **Credential request detection**: Regex matching for sensitive data requests
-- **Cryptocurrency detection**: BTC/ETH/LTC wallet address pattern matching
-
-### 3. Lookalike / Homograph Attack Detection
-**File**: [`src/lib/api.ts`](src/lib/api.ts) — `detectLookalikeAttack()`
-
-Detects Unicode-based domain impersonation:
-- Maintains a substitution table (e.g., `a→4`, `a→@`, `o→0`, `l→1`)
-- Normalizes domains to base characters and compares against 11 known brands
-- Reports specific character substitutions found (e.g., `g00gle.com` → "0→o, 0→o")
-
-### 4. OCR (Optical Character Recognition)
-**Library**: [Tesseract.js](https://tesseract.projectnaptha.com/) v7
-
-Used in two components:
-- **ScreenshotScanner**: Extracts URLs from uploaded screenshot images
-- **PDFScanner**: Extracts text from image-based PDF pages when native text extraction fails
-
-### 5. Brand Color Analysis (Computer Vision)
-**File**: [`src/components/ScreenshotScanner.tsx`](src/components/ScreenshotScanner.tsx) — `analyzeBrandColors()`
-
-Samples dominant colors from screenshots using Canvas API and cross-references with brand identity:
-- Detects if "PayPal" text appears with non-blue color scheme
-- Detects if "Facebook" text appears with incorrect color scheme
-- Flags visual mismatches as potential phishing indicators
-
----
-
-## 🔌 Third-Party API Integrations
-
-All API calls are proxied through **Vercel Serverless Functions** (`api/` directory) — API keys never reach the browser.
-
-| API Service | Purpose | Severity if Flagged |
-|-------------|---------|---------------------|
-| **VirusTotal** | URL analysis by 70+ security vendors | High (+60 score) |
-| **Google Safe Browsing** | Google's malware/phishing database | High (+100 score) |
-| **PhishTank** | Community-verified phishing URL database | High (+80 score) |
-| **IPQualityScore** | URL risk scoring and fraud detection | Medium/High (+20-40) |
-| **Cloudmersive** | Website virus/malware scanning | High (+60 score) |
-| **URLhaus** | Malware distribution URL tracking | High (+80 score) |
-
----
-
-## 🔍 Forensics Engine
-
-### DNS-over-HTTPS (DoH)
-**Provider**: Cloudflare (`cloudflare-dns.com/dns-query`)
-
-Queries A, MX, and TXT records for extracted domains:
-- **No MX records** → Domain can't receive email (suspicious for "bank" emails)
-- **DNS anomalies** → Additional risk indicators
-
-### Domain Age Verification
-**Protocols**: RDAP (modern) → WHOIS (fallback)
-
-- Queries `rdap.org` for domain registration date
-- Falls back to traditional WHOIS port 43 lookup via `whois-json`
-- Domains < 30 days old are flagged as **newly created** (high risk)
-- Known brands (google.com, paypal.com, etc.) are whitelisted
-
-### URL Expansion
-Short URLs (bit.ly, tinyurl.com, goo.gl, etc.) are expanded via `unshorten.me` API to reveal hidden destinations.
-
----
-
-## 📱 Input Methods
-
-| Method | Technology | Description |
-|--------|-----------|-------------|
-| **Text Input** | Direct paste | URL, email body, SMS text |
-| **QR Code Scanner** | [html5-qrcode](https://github.com/nicedaycode/html5-qrcode) | Camera-based or image upload QR scanning |
-| **Screenshot Scanner** | [Tesseract.js](https://tesseract.projectnaptha.com/) OCR | Extract and analyze URLs from screenshots |
-| **PDF Scanner** | [pdfjs-dist](https://mozilla.github.io/pdf.js/) + Tesseract.js | Extract email content from PDF documents |
-| **Manual Checklist** | Interactive UI | 12-point manual phishing verification checklist |
-
----
-
-## 🔐 Authentication & Data
-
-| Feature | Technology |
-|---------|-----------|
-| **Auth Provider** | Firebase Authentication (Email/Password, Google Sign-In, Anonymous) |
-| **Database** | Cloud Firestore (scan history per user) |
-| **Local Storage** | Browser localStorage (anonymous scan history) |
-| **History Migration** | Auto-migrates local scans to Firestore on sign-in |
-
----
+- **AI-Powered Email Detection:** Identifies spam, phishing, suspicious, and legitimate email messages.
+- **Machine Learning Classification:** Uses Logistic Regression to calculate email risk probabilities.
+- **NLP-Based Analysis:** Detects suspicious keywords, urgency, grammar patterns, and credential requests.
+- **Phishing URL Detection:** Identifies suspicious URLs and potentially malicious links.
+- **Lookalike Domain Detection:** Detects domain impersonation and homograph attacks.
+- **QR Code Scanning:** Analyzes QR codes for potentially suspicious destinations.
+- **Screenshot Analysis:** Extracts text and URLs from uploaded screenshots using OCR.
+- **PDF Scanning:** Extracts and analyzes email-related content from PDF documents.
+- **Scan History:** Maintains previous scan records.
+- **User Authentication:** Supports secure user authentication.
+- **Threat Intelligence Integration:** Connects with external security services to improve detection accuracy.
 
 ## 🛠️ Tech Stack
 
 ### Frontend
-| Technology | Purpose |
-|-----------|---------|
-| **React 18** | UI framework |
-| **TypeScript** | Type safety |
-| **Vite 5** | Build tool & dev server |
-| **TailwindCSS 3** | Utility-first styling |
-| **Framer Motion** | Animations & transitions |
-| **shadcn/ui** (Radix) | UI component library |
-| **Recharts** | Data visualization |
-| **Lucide Icons** | Icon library |
+- React 18
+- TypeScript
+- Vite
+- Tailwind CSS
+- Framer Motion
+- shadcn/ui
+- Recharts
+- Lucide Icons
 
 ### Backend
-| Technology | Purpose |
-|-----------|---------|
-| **Vercel Serverless Functions** | API key protection & third-party API proxying |
-| **Firebase Auth** | User authentication |
-| **Cloud Firestore** | NoSQL database for scan history |
+- Vercel Serverless Functions
+- Firebase Authentication
+- Cloud Firestore
 
-### AI / ML Libraries
-| Technology | Purpose |
-|-----------|---------|
-| **Tesseract.js 7** | OCR text extraction from images |
-| **pdfjs-dist 5** | PDF text extraction |
-| **html5-qrcode 2** | QR code detection & decoding |
-| **Custom Logistic Regression** | Phishing probability classification |
+### AI / Machine Learning
+- Logistic Regression
+- Natural Language Processing (NLP)
+- Tesseract.js (OCR)
+- PDF.js
+- HTML5 QR Code Scanner
 
-### PWA
-| Feature | Implementation |
-|---------|---------------|
-| **Service Worker** | vite-plugin-pwa with Workbox |
-| **Offline Support** | Precached assets (8 entries) |
-| **Installable** | Web App Manifest with icons |
+### Security Integrations
+- VirusTotal
+- Google Safe Browsing
+- PhishTank
+- IPQualityScore
+- Cloudmersive
+- URLhaus
 
----
+## 🏗️ Project Architecture
+
+The application follows a frontend-backend architecture:
+
+1. **User Input:** Users submit email content, URLs, screenshots, QR codes, or PDF documents.
+2. **Content Extraction:** Text and URLs are extracted using NLP, OCR, and document-processing techniques.
+3. **ML Detection:** The classification engine analyzes extracted information and calculates risk probabilities.
+4. **Threat Intelligence:** External security APIs provide additional threat information.
+5. **Risk Assessment:** The system combines detection results and identifies potential threats.
+6. **Result Visualization:** Displays detection results, risk levels, and detailed security indicators.
 
 ## 📂 Project Structure
 
-```
-phish-guard-main/
-├── api/                          # Vercel Serverless Functions
-│   ├── detect-phishing.ts        # Proxies 6 threat intelligence APIs
-│   └── test-api-connections.ts   # Tests API connectivity
+```text
+EmailSpamDetection/
+├── api/
+│   ├── detect-phishing.ts
+│   └── test-api-connections.ts
 ├── src/
 │   ├── components/
-│   │   ├── ScannerInput.tsx      # Multi-type input with QR/Screenshot/PDF
-│   │   ├── ScanResult.tsx        # Risk visualization & detailed results
-│   │   ├── RiskMeter.tsx         # Animated risk gauge
-│   │   ├── ScanHistory.tsx       # Scan history list with re-scan
-│   │   ├── QRScanner.tsx         # Camera + upload QR decoding
-│   │   ├── ScreenshotScanner.tsx # OCR-based URL extraction
-│   │   ├── PDFScanner.tsx        # PDF/image email extraction
-│   │   ├── ManualChecklist.tsx   # 12-point manual verification
-│   │   ├── AuthModal.tsx         # Login/signup modal
-│   │   ├── ApiStatusPanel.tsx    # API health dashboard
-│   │   ├── Header.tsx            # Navigation header
-│   │   └── ui/                   # shadcn/ui components
 │   ├── pages/
-│   │   ├── Index.tsx             # Main scanner page
-│   │   ├── About.tsx             # About & features page
-│   │   ├── AdminDashboard.tsx    # Admin panel with API status
-│   │   └── NotFound.tsx          # 404 page
 │   ├── lib/
-│   │   ├── api.ts                # Core ML engine + detection logic
-│   │   ├── apiTester.ts          # API connectivity tester
-│   │   ├── firebase.ts           # Firebase initialization
-│   │   ├── pdfExtractor.ts       # PDF text extraction logic
-│   │   └── utils.ts              # Utility functions
 │   └── hooks/
-│       ├── useAuth.tsx           # Authentication state management
-│       ├── use-toast.ts          # Toast notification system
-│       └── use-mobile.tsx        # Mobile detection hook
-├── vercel.json                   # Vercel deployment config
-├── vite.config.ts                # Vite config with WHOIS plugin
-└── package.json                  # Dependencies
+├── public/
+├── vercel.json
+├── vite.config.ts
+└── package.json
 ```
 
----
-
-## 🚀 Getting Started
+## ⚙️ Installation and Setup
 
 ### Prerequisites
 - Node.js 18+
 - npm or yarn
+- Git
 
-### Local Development
+### Clone the Repository
+
 ```bash
-git clone https://github.com/komalm55/phish-guard-main.git
-cd phish-guard-main
+git clone YOUR_GITHUB_REPOSITORY_URL
+```
+
+### Navigate to the Project
+
+```bash
+cd EmailSpamDetection
+```
+
+### Install Dependencies
+
+```bash
 npm install
+```
+
+### Start Development Server
+
+```bash
 npm run dev
 ```
 
-The app runs at `http://localhost:8080`. Local heuristic detection works immediately. Third-party API-enhanced scanning requires deployment to Vercel (where API keys are configured as environment variables).
+Open the local development URL displayed in your terminal.
 
-### Deployment to Vercel
-1. Push code to GitHub
-2. Import project on [vercel.com](https://vercel.com)
-3. Add API keys as Environment Variables in Vercel Dashboard:
-   - `VIRUSTOTAL_KEY`, `GOOGLE_SAFE_BROWSING_KEY`, `IPQUALITYSCORE_KEY`, `URLHAUS_KEY`, `PHISHTANK_KEY`, `CLOUDMERSIVE_KEY`
-   - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
-4. Deploy
+## 🔐 Environment Configuration
 
----
+Configure the required API keys and Firebase environment variables in your deployment environment.
 
-## 📊 Detection Flow
+Never expose private API keys or credentials in your source code or public repository.
 
-```
-User Input
-    │
-    ▼
-┌─────────────────────────┐
-│  URL/Pattern Extraction │ ← Regex, NLP
-└──────────┬──────────────┘
-           │
-    ┌──────┴──────┐
-    ▼             ▼
-┌────────┐  ┌──────────┐
-│ Local  │  │ Server   │
-│ ML     │  │ APIs     │
-│ Engine │  │ (Vercel) │
-└───┬────┘  └────┬─────┘
-    │            │
-    ▼            ▼
-┌─────────────────────┐
-│   Score Merging     │ ← min(local + server, 100)
-│   Label Assignment  │ ← ≥50: phishing | ≥20: suspicious | safe
-└─────────┬───────────┘
-          │
-          ▼
-┌─────────────────────┐
-│   Risk Assessment   │ ← Indicators, forensics, threat audit
-│   UI Display        │ ← Risk meter, detailed breakdown
-└─────────────────────┘
-```
+## ☁️ Deployment
 
----
+The application can be deployed using Vercel.
+
+1. Push the project to GitHub.
+2. Import the repository into Vercel.
+3. Configure the required environment variables.
+4. Deploy the application.
+
+## 🎯 Project Objective
+
+The primary objective of EmailSpamDetection is to develop an intelligent email security solution that uses machine learning and NLP techniques to detect spam and phishing-related threats, helping users make safer decisions when handling digital communications.
+
+## 📌 Future Enhancements
+
+- Improved spam classification accuracy.
+- Advanced NLP-based email analysis.
+- Real-time email threat monitoring.
+- Enhanced phishing detection.
+- Detailed analytics and reporting.
+- Integration with popular email platforms.
 
 ## 📝 License
 
-This project is for educational and research purposes.
+This project is developed for educational and research purposes.
 
 ---
 
-Built with ❤️ for a safer internet.
+**Developed with ❤️ to make digital communication safer.**
